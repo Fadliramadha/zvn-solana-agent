@@ -141,8 +141,12 @@ setMyCommands). The token never enters this repo/env/logs.
 - Watch-command normalization unit-tested (mint/symbol/drain/liq
   cases mirror src/parser.js); per-chat watchlist rendering tested.
 - Bot process up: log shows getMe + setMyCommands ok, polling with
-  no errors. getUpdates at build time: no user message yet — live
-  /brief round-trip awaits the user's first /start.
+  no errors. Live round-trip proven 2026-12-07 17:40 UTC: user sent
+  /start, bot replied welcome (message_id 2). A 5-min watch check
+  fired one drain alert for a CLI-created watch and correctly logged
+  it without sending (no subscribed chat).
+- Ops note: VM replacement kills bot + proxy (observed 17:59 UTC);
+  restart both (proxy first), offset persistence prevents replays.
 
 ## 2026-12-08 (demo video + submission texts)
 
