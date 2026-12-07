@@ -101,3 +101,45 @@ forces the public onchain API.
   all minutes old — Solana launches constantly); honest by design.
 - Demo video ≤3 min + Superteam Earn submission (deadline 15 Dec
   23:59 UTC) not yet done.
+
+## 2026-12-08 (Telegram bot live)
+
+Bot @zvn_solana_agent_bot (id 9008481444) created by the user via
+BotFather; token connected through Secure Vault connector
+`custom.telegram-bot` (helper `bin/tg.py`, verified getMe +
+setMyCommands). The token never enters this repo/env/logs.
+
+### Architecture (`bot.py`)
+- Thin Python long-poller: getUpdates (timeout 25s), offset persisted
+  in `data/bot-state.json` (gitignored; holds chat routing only).
+- Answers from the Node agent: each message runs
+  `node src/cli.js "<text>"` with `COINGECKO_BASE_URL` pointing at the
+  keyed proxy — Telegram and CLI share parser/radar/brief/watches.
+- `/start` welcome + command list; `/watch` normalized in the bot
+  (bare mint → drain 30, bare symbol → price 10) and routed per chat;
+  `/unwatch` removes the underlying watch only when no chat still
+  wants that token; `/watchlist` is per-chat.
+- Watch checks every 5 min via new `src/check-watches.js`
+  (`checkWatchesDetailed()` returns [{key, alert}],
+  key = `kind:mint|symbol`); alerts go to subscribing chats only.
+- Plain-text replies chunked at 4000 chars; typing indicator while
+  the Node agent works. `src/telegram.js` kept for self-hosting with
+  a user's own token (`npm start`).
+
+### Robustness fixes found while wiring the bot
+- `getJson` had no fetch timeout: one hung upstream stalled a whole
+  watch-check round past 120s. Added a hard `AbortSignal.timeout`
+  (60s; cold category queries observed at 40-90s) + one retry on
+  transient 5xx/network errors in the market client.
+- `getNewPoolsDeep` fetched radar pages sequentially (~2m21s for
+  /brief); pages now fetch in parallel (/radar ~62s uncached).
+- Bot subprocess timeouts sized to upstream reality (CLI 240s,
+  watch check 300s); a 4-watch check round measured 102s.
+
+### Verification
+- `npm run check` passes (Node --check all src + py_compile bot.py).
+- Watch-command normalization unit-tested (mint/symbol/drain/liq
+  cases mirror src/parser.js); per-chat watchlist rendering tested.
+- Bot process up: log shows getMe + setMyCommands ok, polling with
+  no errors. getUpdates at build time: no user message yet — live
+  /brief round-trip awaits the user's first /start.

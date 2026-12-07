@@ -95,6 +95,34 @@ $ node src/cli.js "/watch DezXAZ…B263 drain"
 Drain watch active: DezXAZ…B263 — alert if deepest-pool liquidity drops ≥30% (baseline $189,507.22).
 ```
 
+## Telegram bot (live)
+
+**[@zvn_solana_agent_bot](https://t.me/zvn_solana_agent_bot)** is live.
+Send `/start`, then `/brief`, `/radar`, `/price SOL`, or paste a mint
+address. Watches registered in a chat alert that same chat.
+
+How it runs (`bot.py`, long-polling):
+
+- The bot token lives in secure storage (Muse connector
+  `custom.telegram-bot`) and is injected by the harness — it never
+  enters this repo, the environment, or logs.
+- Each message is answered by the project's own Node agent
+  (`node src/cli.js "<text>"`), so Telegram and CLI share one brain:
+  parser, radar, brief, research, watches.
+- Every 5 minutes the bot runs one watch-check round
+  (`src/check-watches.js`); alerts are routed to the chat(s) that
+  registered each watch (mapping persisted in `data/bot-state.json`,
+  update offset included so restarts don't replay messages).
+- Replies are plain text (chunked under Telegram's 4096-char limit);
+  a typing indicator covers slow upstream calls.
+
+```bash
+python3 bot.py    # or: npm run bot
+```
+
+Self-hosting with your own token instead: `TELEGRAM_BOT_TOKEN=... npm
+start` runs the Node bot (`src/telegram.js`, node-telegram-bot-api).
+
 ## Run it
 
 ```bash
@@ -103,13 +131,14 @@ cp .env.example .env   # proxy base URL is pre-filled; key stays in secure stora
 npm run cli            # interactive CLI
 node src/cli.js "/radar"     # new-pool radar
 node src/cli.js "/brief"     # long-tail brief
-npm start              # Telegram bot (needs TELEGRAM_BOT_TOKEN)
+npm run bot            # live Telegram bot (token via secure connector)
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `/start`, `/help` | Welcome + command list (Telegram) |
 | `/price <symbol\|mint>` | Price, 24h %, market cap, volume |
 | `/research <symbol\|mint>` | + deepest-pool liquidity, pool age, FDV |
 | `/radar` | New pools (<6h) with transparent 0–9 risk score, $5K floor |
@@ -125,9 +154,9 @@ npm start              # Telegram bot (needs TELEGRAM_BOT_TOKEN)
 
 Core + differentiators implemented and verified live on the keyed path
 (8 Dec 2026): keyed market/onchain via proxy, radar scoring, drain
-watch (live baseline + simulated drain firing), brief. Remaining:
-Telegram live test with a bot token, demo video (≤3 min), Superteam
-Earn submission.
+watch (live baseline + simulated drain firing), brief. Telegram bot
+live (@zvn_solana_agent_bot, long-polling, per-chat alert routing).
+Remaining: demo video (≤3 min), Superteam Earn submission.
 
 ## License
 

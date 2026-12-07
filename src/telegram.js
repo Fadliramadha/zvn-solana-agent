@@ -1,5 +1,9 @@
 // src/telegram.js — Telegram bot (node-telegram-bot-api, polling).
 // Run: npm start  (needs TELEGRAM_BOT_TOKEN in .env; COINGECKO_API_KEY optional)
+// NOTE: the LIVE bot (@zvn_solana_agent_bot) runs via ../bot.py instead —
+// its token lives in secure storage (Muse connector custom.telegram-bot),
+// so no token ever enters this repo. This Node version remains for
+// self-hosting with your own token.
 
 import TelegramBot from 'node-telegram-bot-api';
 import { handleMessage, HELP_TEXT } from './agent.js';

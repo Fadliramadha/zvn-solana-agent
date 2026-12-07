@@ -129,6 +129,16 @@ export function evaluateWatch(w, value) {
 
 /** One check round over all watches. Returns alert strings. */
 export async function checkWatches() {
+  const detailed = await checkWatchesDetailed();
+  return detailed.map((d) => d.alert);
+}
+
+/**
+ * One check round returning structured alerts: [{ key, alert }].
+ * key = `${kind}:${mint || symbol}` — used by the Telegram bot to route
+ * each alert to the chat(s) that registered that watch.
+ */
+export async function checkWatchesDetailed() {
   const watches = loadWatches();
   if (watches.length === 0) return [];
   const alerts = [];
@@ -140,7 +150,7 @@ export async function checkWatches() {
       continue; // transient API error: skip this round, keep the watch
     }
     const alert = evaluateWatch(w, value);
-    if (alert) alerts.push(alert);
+    if (alert) alerts.push({ key: `${w.kind}:${w.mint || w.symbol}`, alert });
   }
   saveWatches(watches);
   return alerts;

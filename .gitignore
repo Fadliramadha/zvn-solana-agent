@@ -1,3 +1,6 @@
 node_modules/
 .env
 data/watches.json
+data/bot-state.json
+bot.log
+__pycache__/
