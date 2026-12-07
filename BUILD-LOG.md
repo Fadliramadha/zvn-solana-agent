@@ -180,3 +180,8 @@ X @zvnsagara).
   15 Dec 2026 23:59 UTC).
 - CoinGecko markets endpoint was flaky on 8 Dec (timeouts/502s);
   retry + proxy cache absorb most of it.
+- 20:14 UTC: bot + proxy restarted again after SIGTERM (VM
+  replacement cadence ~2h). Watch-check rounds had been timing out
+  at 300s during a slow-upstream window (19:43-20:11 UTC);
+  checkWatchesDetailed now evaluates watches in parallel — a round
+  completed in ~182s under the same conditions.

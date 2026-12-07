@@ -141,19 +141,20 @@ export async function checkWatches() {
 export async function checkWatchesDetailed() {
   const watches = loadWatches();
   if (watches.length === 0) return [];
-  const alerts = [];
-  for (const w of watches) {
+  // Watches evaluated in parallel: sequential rounds blew past 300s on
+  // slow-upstream days (each research = 2 calls x 60s timeout + retry).
+  const results = await Promise.all(watches.map(async (w) => {
     let value;
     try {
       value = await currentValue(w);
     } catch {
-      continue; // transient API error: skip this round, keep the watch
+      return null; // transient API error: skip this round, keep the watch
     }
     const alert = evaluateWatch(w, value);
-    if (alert) alerts.push({ key: `${w.kind}:${w.mint || w.symbol}`, alert });
-  }
+    return alert ? { key: `${w.kind}:${w.mint || w.symbol}`, alert } : null;
+  }));
   saveWatches(watches);
-  return alerts;
+  return results.filter(Boolean);
 }
 
 /** Periodic checks. onAlert(text) per alert. */
