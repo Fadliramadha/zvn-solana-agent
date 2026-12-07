@@ -1,19 +1,32 @@
-// src/coingecko.js — CoinGecko market data + onchain (GeckoTerminal) client.
+// src/coingecko.js — CoinGecko market data + onchain DEX client.
 // Node 20+ built-in fetch, no HTTP dependency.
 //
-// Keyless dev mode: public endpoints work without a key (lower rate limits).
-// With COINGECKO_API_KEY set (Analyst plan), market calls use
-// pro-api.coingecko.com + x-cg-pro-api-key, and onchain calls can switch to
-// CoinGecko's keyed onchain endpoints with USE_CG_ONCHAIN=1.
-// COINGECKO_BASE_URL overrides the market base URL (e.g. a local proxy).
+// Modes:
+// 1. Keyed via local proxy (recommended for the hackathon build): run the
+//    connector helper `cg.py serve --port 8792`, then set
+//    COINGECKO_BASE_URL=http://127.0.0.1:8792/api/v3. The proxy injects the
+//    Analyst key from the Secure Vault; this code sends no key and the key
+//    never enters the repo. Market + onchain calls both go through it.
+// 2. Keyed direct: COINGECKO_API_KEY set -> pro-api.coingecko.com with
+//    x-cg-pro-api-key.
+// 3. Keyless dev: public api.coingecko.com + public GeckoTerminal API.
+//
+// Onchain calls use CoinGecko's keyed onchain endpoints
+// (/api/v3/onchain/networks/solana/...) whenever a keyed path is available,
+// and fall back to the public GeckoTerminal API if the keyed path fails
+// (e.g. proxy down). Set USE_CG_ONCHAIN=0 to force the public API.
 
 const KEY = process.env.COINGECKO_API_KEY || '';
 const CG_BASE = process.env.COINGECKO_BASE_URL
   || (KEY ? 'https://pro-api.coingecko.com/api/v3' : 'https://api.coingecko.com/api/v3');
-const USE_CG_ONCHAIN = process.env.USE_CG_ONCHAIN === '1' && KEY;
-const GT_BASE = USE_CG_ONCHAIN
-  ? 'https://pro-api.coingecko.com/api/v3/onchain'
-  : 'https://api.geckoterminal.com/api/v2';
+const VIA_PROXY = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(CG_BASE);
+const KEYED = Boolean(KEY) || VIA_PROXY;
+const USE_CG_ONCHAIN = KEYED && process.env.USE_CG_ONCHAIN !== '0';
+const GT_PUBLIC = 'https://api.geckoterminal.com/api/v2';
+const GT_BASE = USE_CG_ONCHAIN ? `${CG_BASE}/onchain` : GT_PUBLIC;
+
+// Set when a keyed onchain call had to fall back to the public API.
+export const onchainState = { fallbackUsed: false, lastFallbackAt: null };
 
 function headers() {
   const h = { Accept: 'application/json' };
@@ -50,8 +63,30 @@ async function getJson(base, path, params = {}) {
   return res.json();
 }
 
-const cg = (path, params) => getJson(CG_BASE, path, params);
-const gt = (path, params) => getJson(GT_BASE, path, params);
+const cg = async (path, params) => {
+  try {
+    return await getJson(CG_BASE, path, params);
+  } catch (err) {
+    // Proxy down: market data still answers keyless from the public host.
+    if (VIA_PROXY && /Network error/.test(err.message)) {
+      return getJson('https://api.coingecko.com/api/v3', path, params);
+    }
+    throw err;
+  }
+};
+
+// Onchain GET with fallback: keyed CoinGecko onchain first, public
+// GeckoTerminal if the keyed path errors (proxy down, 5xx, network).
+async function gt(path, params) {
+  if (!USE_CG_ONCHAIN) return getJson(GT_PUBLIC, path, params);
+  try {
+    return await getJson(GT_BASE, path, params);
+  } catch (err) {
+    onchainState.fallbackUsed = true;
+    onchainState.lastFallbackAt = new Date().toISOString();
+    return getJson(GT_PUBLIC, path, params);
+  }
+}
 
 // ---------- market data ----------
 
@@ -133,15 +168,19 @@ export async function getSolanaMovers(limit = 5) {
 
 function poolSummary(pool) {
   const a = pool.attributes || {};
+  const txns = (w) => (a.transactions?.[w] ? (a.transactions[w].buys || 0) + (a.transactions[w].sells || 0) : null);
   return {
     address: a.address,
     name: a.name,
     dex: pool.relationships?.dex?.data?.id || null,
     baseTokenPriceUsd: a.base_token_price_usd ? Number(a.base_token_price_usd) : null,
     reserveUsd: a.reserve_in_usd ? Number(a.reserve_in_usd) : null,
+    volume1hUsd: a.volume_usd?.h1 ? Number(a.volume_usd.h1) : null,
     volume24hUsd: a.volume_usd?.h24 ? Number(a.volume_usd.h24) : null,
+    priceChange1h: a.price_change_percentage?.h1 ? Number(a.price_change_percentage.h1) : null,
     priceChange24h: a.price_change_percentage?.h24 ? Number(a.price_change_percentage.h24) : null,
-    txns24h: a.transactions?.h24 ? (a.transactions.h24.buys || 0) + (a.transactions.h24.sells || 0) : null,
+    txns1h: txns('h1'),
+    txns24h: txns('h24'),
     createdAt: a.pool_created_at || null,
     baseTokenId: pool.relationships?.base_token?.data?.id || null,
   };
@@ -157,6 +196,16 @@ export async function getTrendingPools(limit = 5) {
 export async function getNewPools(limit = 5) {
   const data = await gt('/networks/solana/new_pools', { page: 1 });
   return (data?.data || []).slice(0, limit).map(poolSummary);
+}
+
+/** New Solana pools across several pages (radar scans deeper than page 1). */
+export async function getNewPoolsDeep(pages = 3) {
+  const out = [];
+  for (let page = 1; page <= pages; page++) {
+    const data = await gt('/networks/solana/new_pools', { page });
+    out.push(...(data?.data || []).map(poolSummary));
+  }
+  return out;
 }
 
 /**
@@ -191,4 +240,4 @@ export async function searchOnchain(query) {
   return (data?.data || []).slice(0, 5).map(poolSummary);
 }
 
-export const config = { CG_BASE, GT_BASE, hasKey: Boolean(KEY), useCgOnchain: USE_CG_ONCHAIN };
+export const config = { CG_BASE, GT_BASE, hasKey: Boolean(KEY), keyed: KEYED, viaProxy: VIA_PROXY, useCgOnchain: USE_CG_ONCHAIN };

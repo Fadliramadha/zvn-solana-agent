@@ -57,3 +57,47 @@ adaptive sub-cent USD formatting). Node 24, ESM, no HTTP dependency.
 2. Create GitHub repo + push; wire key via env, retest keyed onchain path.
 3. Add scheduled research brief + per-chat persisted alert routing.
 4. Record ≤3-min demo; submit on Superteam Earn before 15 Dec 23:59 UTC.
+
+## 2026-12-08 (keyed wiring + differentiators)
+
+Analyst key connected via Secure Vault connector `custom.coingecko`.
+Project wired to the key-injecting local proxy (`cg.py serve --port
+8792`, `COINGECKO_BASE_URL=http://127.0.0.1:8792/api/v3`); the key never
+enters the repo or the agent env. Onchain calls now default to
+CoinGecko's keyed onchain endpoints whenever a keyed path exists, with
+automatic fallback to the public GeckoTerminal API; market calls fall
+back to the public keyless host if the proxy is down. `USE_CG_ONCHAIN=0`
+forces the public onchain API.
+
+### Keyed endpoints verified live (from the project CLI, via proxy)
+- `GET /api/v3/simple/price` → SOL $60.09, 24h −3.74%, MC $35.70B
+- `GET /api/v3/onchain/networks/solana/new_pools` (pages 1–3) → 60 pools,
+  full attribute shape (reserve_in_usd, volume_usd.h1, transactions.h1,
+  pool_created_at) — radar input
+- `GET /api/v3/onchain/networks/solana/trending_pools` → 200 (via cg.py)
+- Fallback proven with a dead proxy port: `/trending` answered from
+  public GeckoTerminal, `/price SOL` from public keyless host ($60.14)
+
+### New features
+- `src/radar.js` — `/radar`: new pools <6h scored 0–9 from five printed
+  components (liquidity 3, vol/liq 1h 2, txns 1h 2, survived 1h 1,
+  price data 1); <$5K liquidity flagged thin + excluded. Live run:
+  scanned 60, fresh 60, pass 3, thin 57; top HYO/SOL 7/9 ($26.1K liq,
+  vol1h $54.5K, 437 txns), MINT/SOL 7/9.
+- Drain watch — `/watch <mint> drain [pct]`: baseline captured at
+  creation (BONK deepest pool $189,507.22 live); fires only on a
+  ≥threshold% liquidity DROP; upward moves ratchet the baseline.
+  `evaluateWatch()` exported pure; simulation (labeled): −35% →
+  "LIQUIDITY DRAIN … -35.00% ($191,100 → $124,215)"; +10% → no alert,
+  baseline ratchets; −10% → no alert. Live check round: no false alert.
+- `/brief` — radar passers + movers top3 + spotlight with data reasons.
+  Live run: HYO/SOL spotlight 7/9, movers GRASS +8.28% … STRK −19.33%.
+- Parser: `/radar`, `/brief`, `/watch <mint> drain` + NL equivalents.
+
+### Gaps remaining
+- Telegram bot still untested live (no bot token); alert routing
+  session-scoped.
+- Radar age component rarely scores at scan time (new_pools pages are
+  all minutes old — Solana launches constantly); honest by design.
+- Demo video ≤3 min + Superteam Earn submission (deadline 15 Dec
+  23:59 UTC) not yet done.

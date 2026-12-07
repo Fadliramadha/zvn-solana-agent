@@ -20,7 +20,7 @@ if (oneShot) {
   process.exit(0);
 }
 
-console.log(`Zvn Solana Agent (CLI). Data: ${config.CG_BASE} + ${config.GT_BASE}${config.hasKey ? ' (keyed)' : ' (keyless dev mode)'}`);
+console.log(`Zvn Solana Agent (CLI). Data: ${config.CG_BASE} + ${config.GT_BASE}${config.viaProxy ? ' (keyed via local proxy)' : config.hasKey ? ' (keyed)' : ' (keyless dev mode)'}`);
 console.log('Type a question, /help for commands, "exit" to quit.');
 
 startWatcher({

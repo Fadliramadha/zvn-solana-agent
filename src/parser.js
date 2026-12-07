@@ -29,6 +29,11 @@ export function parseWithRegex(text) {
   if (/^\/(?:movers|gainers|losers)\b/i.test(t)) return { intent: 'movers', limit: 5 };
   if (/^\/(?:trending|hot)\b/i.test(t)) return { intent: 'trending', limit: 5 };
   if (/^\/(?:newpools|new|launch|launches)\b/i.test(t)) return { intent: 'newpools', limit: 5 };
+  if (/^\/(?:radar|scan)\b/i.test(t)) return { intent: 'radar', limit: 5 };
+  if (/^\/(?:brief|ringkasan|digest)\b/i.test(t)) return { intent: 'brief' };
+  if ((m = t.match(/^\/(?:watch|pantau)\s+(\S+)\s+drain(?:\s+(\d+(?:\.\d+)?))?/i))) {
+    return { intent: 'watch', ...tokenArg(m[1]), threshold: m[2] ? Number(m[2]) : 30, kind: 'liquidity' };
+  }
   if ((m = t.match(/^\/(?:watch|pantau)\s+(\S+)\s+(\d+(?:\.\d+)?)\s*(price|harga|liquidity|liq|likuiditas)?/i))) {
     const kind = /liq|likuiditas/i.test(m[3] || '') ? 'liquidity' : 'price';
     return { intent: 'watch', ...tokenArg(m[1]), threshold: Number(m[2]), kind };
@@ -54,6 +59,8 @@ export function parseWithRegex(text) {
   }
   if (/trending|hot pools|pool.*(ramai|panas)/i.test(t)) return { intent: 'trending', limit: 5 };
   if (/new pools|new launches|pool baru|launch baru|token baru/i.test(t)) return { intent: 'newpools', limit: 5 };
+  if (/radar|scan.*pool|pool.*(aman|risk|risiko)/i.test(t)) return { intent: 'radar', limit: 5 };
+  if (/brief|ringkasan|digest|summary.*today|hari ini/i.test(t)) return { intent: 'brief' };
   if (/movers|gainers|losers|paling naik|paling turun|top (?:gainers|losers)/i.test(t)) return { intent: 'movers', limit: 5 };
   if ((m = t.match(/(?:watch|pantau|alert)\s+([A-Za-z0-9]{2,12}|\S{32,44})(?:\s+(?:if|kalau|jika))?\s*(?:moves?|naik|turun|bergerak)?\s*(\d+(?:\.\d+)?)\s*%/i))) {
     return { intent: 'watch', ...tokenArg(m[1]), threshold: Number(m[2]), kind: /liq|likuiditas/i.test(t) ? 'liquidity' : 'price' };

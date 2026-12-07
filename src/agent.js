@@ -3,6 +3,7 @@
 // set, (3) regex fallback. Works fully without an LLM key.
 
 import * as cg from './coingecko.js';
+import { runRadar } from './radar.js';
 import { parseWithRegex } from './parser.js';
 import { parseIntentWithLlm, summarizeWithLlm } from './llm.js';
 
@@ -12,15 +13,18 @@ export const HELP_TEXT = [
   'Commands:',
   '/price <symbol|mint> — price, 24h %, market cap, volume. Ex: /price SOL',
   '/research <symbol|mint> — price, deepest pool liquidity, 24h volume, pool age',
+  '/radar — new-pool radar (<6h): transparent risk score, $5k liquidity floor',
+  '/brief — long-tail brief: radar passers, movers, spotlight token',
   '/movers — Solana ecosystem gainers & losers (24h)',
   '/trending — trending Solana pools now',
   '/newpools — newest Solana pool launches',
-  '/watch <symbol|mint> <pct> [price|liquidity] — alert on a ≥pct move. Ex: /watch BONK 25',
+  '/watch <symbol|mint> <pct> — alert on a ≥pct price move. Ex: /watch BONK 25',
+  '/watch <mint> drain [pct] — alert if deepest-pool liquidity drops ≥pct% (default 30, rug signal)',
   '/watchlist — active watches',
   '/unwatch <symbol|mint> — stop watching',
   '/help — this help',
   '',
-  'Natural language works too: "SOL price?", "trending pools", "research <mint>", or just paste a mint address.',
+  'Natural language works too: "SOL price?", "radar", "brief", "trending pools", or just paste a mint address.',
 ].join('\n');
 
 // Adaptive USD formatting (reused from the CMC build): sub-cent prices keep
@@ -99,6 +103,55 @@ export function formatResearch(r) {
   ].join('\n');
 }
 
+export function formatRadar({ scanned, fresh, pass, thin }, limit = 5) {
+  const lines = [
+    `New-pool radar — Solana pools <6h old (scanned ${scanned}, fresh ${fresh}, pass ${pass.length}, thin-liquidity ${thin.length})`,
+    'Score = liquidity(3) + vol/liq 1h(2) + txns 1h(2) + survived 1h(1) + price data(1). Floor: liq ≥ $5K.',
+    '',
+  ];
+  if (!pass.length) lines.push('No fresh pool clears the $5K liquidity floor right now.');
+  pass.slice(0, limit).forEach((r, i) => {
+    const p = r.pool;
+    const comp = r.components.map((c) => `${c.name} ${c.points}/${c.max} (${c.detail})`).join(' · ');
+    lines.push(
+      `${i + 1}. ${p.name || shortMint(p.address)} [${p.dex || '?'}] — score ${r.score}/${r.max} (${r.label})`,
+      `   liq ${fmtBig(p.reserveUsd)} | vol1h ${fmtBig(p.volume1hUsd)} | 1h ${fmtPct(p.priceChange1h)} | age ${fmtAge(p.createdAt)}`,
+      `   ${comp}`,
+    );
+  });
+  if (thin.length) {
+    const names = thin.slice(0, 3).map((r) => `${r.pool.name || shortMint(r.pool.address)} (${fmtBig(r.pool.reserveUsd)})`).join(', ');
+    lines.push('', `Flagged thin (<$5K liq, excluded): ${names}${thin.length > 3 ? ` +${thin.length - 3} more` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+export async function buildBrief() {
+  const [radar, movers] = await Promise.all([runRadar({ pages: 3 }), cg.getSolanaMovers(3)]);
+  const date = new Date().toISOString().slice(0, 10);
+  const lines = [`Solana long-tail brief — ${date}`, ''];
+  lines.push(`Radar: ${radar.fresh} fresh pools (<6h), ${radar.pass.length} pass the $5K liquidity floor, ${radar.thin.length} thin.`);
+  radar.pass.slice(0, 3).forEach((r, i) => {
+    lines.push(`  ${i + 1}. ${r.pool.name || shortMint(r.pool.address)} [${r.pool.dex || '?'}] score ${r.score}/${r.max} — liq ${fmtBig(r.pool.reserveUsd)}, vol1h ${fmtBig(r.pool.volume1hUsd)}, age ${fmtAge(r.pool.createdAt)}`);
+  });
+  lines.push('', 'Movers 24h:');
+  movers.gainers.forEach((c) => lines.push(`  ▲ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
+  movers.losers.forEach((c) => lines.push(`  ▼ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
+  const spot = radar.pass[0];
+  lines.push('', 'Spotlight:');
+  if (spot) {
+    const reasons = spot.components.filter((c) => c.points > 0).map((c) => `${c.name} ${c.points}/${c.max} (${c.detail})`).join(' · ');
+    lines.push(
+      `${spot.pool.name || shortMint(spot.pool.address)} [${spot.pool.dex || '?'}] — highest radar score ${spot.score}/${spot.max} (${spot.label}).`,
+      `Why: ${reasons}. Liquidity ${fmtBig(spot.pool.reserveUsd)}, 1h volume ${fmtBig(spot.pool.volume1hUsd)}, pool age ${fmtAge(spot.pool.createdAt)}.`,
+      `Next: /research ${spot.pool.baseTokenId ? spot.pool.baseTokenId.replace(/^solana_/, '') : '<mint>'} for full pool detail, /watch <mint> drain to guard liquidity.`,
+    );
+  } else {
+    lines.push('No fresh pool passes the liquidity floor — spotlight skipped rather than promoting a thin pool.');
+  }
+  return lines.join('\n');
+}
+
 // ---------- intent execution ----------
 
 async function researchBySymbol(symbol) {
@@ -129,6 +182,10 @@ export async function runIntent(intent, { onWatch, onUnwatch, onWatchlist } = {}
       return formatPools(await cg.getTrendingPools(intent.limit || 5), 'Trending Solana pools:');
     case 'newpools':
       return formatPools(await cg.getNewPools(intent.limit || 5), 'Newest Solana pools:');
+    case 'radar':
+      return formatRadar(await runRadar({ pages: 3 }), intent.limit || 5);
+    case 'brief':
+      return buildBrief();
     case 'research': {
       if (intent.mint) return formatResearch(await cg.getTokenResearch(intent.mint));
       return researchBySymbol(intent.symbol);

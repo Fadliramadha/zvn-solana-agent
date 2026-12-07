@@ -1,7 +1,11 @@
 // src/watch.js — watch/alert state + periodic checks.
-// Watches persist in data/watches.json. A watch fires when the token's
-// price OR deepest-pool liquidity moves >= threshold % from the reference
-// value captured when the watch was created; the reference then resets.
+// Watches persist in data/watches.json. Two alert kinds:
+// - price: fires when price moves >= threshold % either way from the
+//   reference captured at watch creation; reference then resets.
+// - liquidity (drain watch): fires ONLY when the deepest pool's liquidity
+//   DROPS >= threshold % from the baseline (default 30%) — the earliest
+//   rug signal. Upward moves never fire it; they quietly raise the
+//   baseline so a later drain is measured from the peak seen.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,9 +33,9 @@ function label(w) {
   return w.mint ? `${w.mint.slice(0, 6)}…${w.mint.slice(-4)}` : w.symbol;
 }
 
-export function addWatch({ symbol, mint, threshold, kind = 'price' }) {
+export async function addWatch({ symbol, mint, threshold, kind = 'price' }) {
   if (kind === 'liquidity' && !mint) {
-    return 'Liquidity watches need a mint address (pool data is per-mint). Use: /watch <mint> <pct> liquidity';
+    return 'Liquidity drain watches need a mint address (pool data is per-mint). Use: /watch <mint> drain';
   }
   const watches = loadWatches();
   const existing = watches.find((w) => (mint ? w.mint === mint : w.symbol === symbol) && w.kind === kind);
@@ -41,9 +45,21 @@ export function addWatch({ symbol, mint, threshold, kind = 'price' }) {
     return `Watch updated: ${label(existing)} ${kind} alert at ≥${threshold}%.`;
   }
   const w = { symbol: symbol || null, mint: mint || null, threshold, kind, baseValue: null, createdAt: new Date().toISOString() };
+  // Capture the baseline now so the first check round compares against a
+  // real reference instead of silently spending a round on it.
+  try {
+    const v = await currentValue(w);
+    if (v !== null && v !== undefined) {
+      w.baseValue = v;
+      w.baseAt = new Date().toISOString();
+    }
+  } catch { /* baseline deferred to first check round */ }
   watches.push(w);
   saveWatches(watches);
-  return `Watch active: ${label(w)} — alert when ${kind} moves ≥${threshold}% from now.`;
+  const base = w.baseValue === null ? 'baseline pending first check' : `baseline $${Number(w.baseValue).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  return kind === 'liquidity'
+    ? `Drain watch active: ${label(w)} — alert if deepest-pool liquidity drops ≥${threshold}% (${base}).`
+    : `Watch active: ${label(w)} — alert when price moves ≥${threshold}% (${base}).`;
 }
 
 export function removeWatch({ symbol, mint }) {
@@ -71,6 +87,46 @@ async function currentValue(w) {
   return p?.usd ?? null;
 }
 
+/**
+ * Pure alert evaluation (exported for tests/simulation).
+ * Mutates w.baseValue per the kind's rules. Returns an alert string or null.
+ */
+export function evaluateWatch(w, value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return null;
+  if (w.baseValue === null || w.baseValue === undefined) {
+    w.baseValue = value;
+    w.baseAt = new Date().toISOString();
+    return null;
+  }
+  const change = ((value - w.baseValue) / w.baseValue) * 100;
+  if (w.kind === 'liquidity') {
+    if (change <= -w.threshold) {
+      const alert =
+        `LIQUIDITY DRAIN ${label(w)}: deepest-pool liquidity ${change.toFixed(2)}% ` +
+        `($${Number(w.baseValue).toLocaleString('en-US', { maximumFractionDigits: 0 })} → $${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })}, ` +
+        `threshold -${w.threshold}%). Early rug signal — check the pool before trading.`;
+      w.baseValue = value;
+      w.baseAt = new Date().toISOString();
+      return alert;
+    }
+    if (change > 0) { // measure future drains from the peak seen
+      w.baseValue = value;
+      w.baseAt = new Date().toISOString();
+    }
+    return null;
+  }
+  if (Math.abs(change) >= w.threshold) {
+    const dir = change >= 0 ? 'UP' : 'DOWN';
+    const alert =
+      `ALERT ${label(w)} price ${dir} ${change >= 0 ? '+' : ''}${change.toFixed(2)}% ` +
+      `(threshold ${w.threshold}%) — now $${Number(value).toLocaleString('en-US', { maximumFractionDigits: 6 })}`;
+    w.baseValue = value;
+    w.baseAt = new Date().toISOString();
+    return alert;
+  }
+  return null;
+}
+
 /** One check round over all watches. Returns alert strings. */
 export async function checkWatches() {
   const watches = loadWatches();
@@ -83,20 +139,8 @@ export async function checkWatches() {
     } catch {
       continue; // transient API error: skip this round, keep the watch
     }
-    if (value === null || value === undefined) continue;
-    if (w.baseValue === null || w.baseValue === undefined) {
-      w.baseValue = value;
-      continue;
-    }
-    const change = ((value - w.baseValue) / w.baseValue) * 100;
-    if (Math.abs(change) >= w.threshold) {
-      const dir = change >= 0 ? 'UP' : 'DOWN';
-      alerts.push(
-        `ALERT ${label(w)} ${w.kind} ${dir} ${change >= 0 ? '+' : ''}${change.toFixed(2)}% ` +
-        `(threshold ${w.threshold}%) — now ${w.kind === 'price' ? '$' : '$'}${Number(value).toLocaleString('en-US', { maximumFractionDigits: 6 })}`
-      );
-      w.baseValue = value;
-    }
+    const alert = evaluateWatch(w, value);
+    if (alert) alerts.push(alert);
   }
   saveWatches(watches);
   return alerts;
