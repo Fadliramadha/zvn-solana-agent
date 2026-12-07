@@ -6,3 +6,7 @@ import { checkWatchesDetailed } from './watch.js';
 
 const alerts = await checkWatchesDetailed();
 console.log(JSON.stringify(alerts));
+// Explicit exit: undici keep-alive sockets can otherwise hold the
+// process open minutes after the result is printed (observed: []
+// printed, then the 300s timeout had to kill the process).
+process.exit(0);
