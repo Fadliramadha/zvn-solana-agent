@@ -143,3 +143,36 @@ setMyCommands). The token never enters this repo/env/logs.
 - Bot process up: log shows getMe + setMyCommands ok, polling with
   no errors. getUpdates at build time: no user message yet — live
   /brief round-trip awaits the user's first /start.
+
+## 2026-12-08 (demo video + submission texts)
+
+Demo recorded with asciinema (`demo-driver.sh`, keyed proxy path,
+pre-warmed cache) and rendered with agg (`--speed 1.0
+--idle-time-limit 12`) + ffmpeg (faststart, yuv420p):
+
+- Flow: `/brief` → `/radar` → `/research <spotlight mint>` →
+  `/watch <mint> drain 30` → `/price SOL`, all live data.
+- Take 3 (final): spotlight SANTAHAT (score 7/9, liq $26.1K);
+  research deepest pool $28.0K; drain baseline $27,976.06;
+  movers live (no fetch failures in the take).
+- `demo.mp4`: 103.7s (1m44s), 473KB. `demo.gif`: 516KB, embedded in
+  README. `demo.cast` kept as the raw recording.
+- Takes 1–2 discarded: take 1 too fast to read (51s); take 2 hit a
+  flaky markets endpoint + a $1.3-liquidity spotlight.
+
+Resilience fixes made during recording (committed with the demo):
+- `cg()`: one retry on transient 5xx/network errors (never 429);
+  fetch timeout 30s → 60s (cold keyed markets observed at 40–90s).
+- `buildBrief()`: `Promise.allSettled` — a failed movers call now
+  degrades to an honest "unavailable" line instead of failing the
+  whole brief; radar failure still fails the brief.
+
+`SUBMISSION.md` written: ready-to-paste Superteam Earn texts (name,
+description, CoinGecko role, Solana usage, repo + raw MP4 links,
+X @zvnsagara).
+
+### Gaps remaining
+- Superteam Earn submission itself (manual by user; deadline
+  15 Dec 2026 23:59 UTC).
+- CoinGecko markets endpoint was flaky on 8 Dec (timeouts/502s);
+  retry + proxy cache absorb most of it.

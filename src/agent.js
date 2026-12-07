@@ -127,7 +127,12 @@ export function formatRadar({ scanned, fresh, pass, thin }, limit = 5) {
 }
 
 export async function buildBrief() {
-  const [radar, movers] = await Promise.all([runRadar({ pages: 3 }), cg.getSolanaMovers(3)]);
+  // Radar is the brief's core; movers degrade to an honest unavailable
+  // line if the markets call fails, instead of nuking the whole brief.
+  const [radarRes, moversRes] = await Promise.allSettled([runRadar({ pages: 3 }), cg.getSolanaMovers(3)]);
+  if (radarRes.status === 'rejected') throw radarRes.reason;
+  const radar = radarRes.value;
+  const movers = moversRes.status === 'fulfilled' ? moversRes.value : null;
   const date = new Date().toISOString().slice(0, 10);
   const lines = [`Solana long-tail brief — ${date}`, ''];
   lines.push(`Radar: ${radar.fresh} fresh pools (<6h), ${radar.pass.length} pass the $5K liquidity floor, ${radar.thin.length} thin.`);
@@ -135,8 +140,12 @@ export async function buildBrief() {
     lines.push(`  ${i + 1}. ${r.pool.name || shortMint(r.pool.address)} [${r.pool.dex || '?'}] score ${r.score}/${r.max} — liq ${fmtBig(r.pool.reserveUsd)}, vol1h ${fmtBig(r.pool.volume1hUsd)}, age ${fmtAge(r.pool.createdAt)}`);
   });
   lines.push('', 'Movers 24h:');
-  movers.gainers.forEach((c) => lines.push(`  ▲ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
-  movers.losers.forEach((c) => lines.push(`  ▼ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
+  if (movers) {
+    movers.gainers.forEach((c) => lines.push(`  ▲ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
+    movers.losers.forEach((c) => lines.push(`  ▼ ${c.symbol.toUpperCase()} ${fmtPct(c.price_change_percentage_24h)} — ${fmtUsd(c.current_price)}`));
+  } else {
+    lines.push('  unavailable right now (CoinGecko markets call failed; radar data above is live).');
+  }
   const spot = radar.pass[0];
   lines.push('', 'Spotlight:');
   if (spot) {

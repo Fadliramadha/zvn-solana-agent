@@ -18,6 +18,12 @@ doesn't have:
 
 Runs as a CLI or a Telegram bot.
 
+![Demo — brief, radar, research, drain watch, price (live data, 8 Dec 2026)](demo.gif)
+
+Full demo video (1m44s): [demo.mp4](demo.mp4) — `/brief` → `/radar` →
+`/research <spotlight mint>` → `/watch <mint> drain 30` → `/price SOL`,
+recorded against live CoinGecko data on the keyed Analyst path.
+
 **Built for the Long Tail hackathon (Superteam × CoinGecko), AI Agents
 track.** Development started 7 December 2026, inside the hackathon build
 window (1–15 Dec 2026). Submission deadline: 15 Dec 2026, 23:59 UTC.
@@ -156,7 +162,9 @@ Core + differentiators implemented and verified live on the keyed path
 (8 Dec 2026): keyed market/onchain via proxy, radar scoring, drain
 watch (live baseline + simulated drain firing), brief. Telegram bot
 live (@zvn_solana_agent_bot, long-polling, per-chat alert routing).
-Remaining: demo video (≤3 min), Superteam Earn submission.
+Demo video recorded 8 Dec 2026 (`demo.mp4`, 1m44s, live data).
+Remaining: Superteam Earn submission (ready-to-paste texts in
+`SUBMISSION.md`).
 
 ## License
 

@@ -45,7 +45,11 @@ async function getJson(base, path, params = {}) {
   }
   let res;
   try {
-    res = await fetch(url, { headers: headers() });
+    // Hard timeout: a hung upstream must fail fast so callers (bot watch
+    // checks, onchain fallback) can move on instead of stalling minutes.
+    // 60s: cold /coins/markets category queries have been observed at
+    // 40-90s on the keyed path; the proxy cache absorbs repeats.
+    res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(60_000) });
   } catch (err) {
     throw new Error(`Network error calling ${path}: ${err.message}`);
   }
@@ -67,6 +71,20 @@ const cg = async (path, params) => {
   try {
     return await getJson(CG_BASE, path, params);
   } catch (err) {
+    // One retry on transient upstream failures (5xx / network). The
+    // keyed markets endpoint flakes under load; a single retry absorbs
+    // most of it. 429s are never retried.
+    if (/API 5\d\d|Network error/.test(err.message)) {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        return await getJson(CG_BASE, path, params);
+      } catch (retryErr) {
+        if (VIA_PROXY && /Network error/.test(retryErr.message)) {
+          return getJson('https://api.coingecko.com/api/v3', path, params);
+        }
+        throw retryErr;
+      }
+    }
     // Proxy down: market data still answers keyless from the public host.
     if (VIA_PROXY && /Network error/.test(err.message)) {
       return getJson('https://api.coingecko.com/api/v3', path, params);
@@ -200,12 +218,12 @@ export async function getNewPools(limit = 5) {
 
 /** New Solana pools across several pages (radar scans deeper than page 1). */
 export async function getNewPoolsDeep(pages = 3) {
-  const out = [];
-  for (let page = 1; page <= pages; page++) {
-    const data = await gt('/networks/solana/new_pools', { page });
-    out.push(...(data?.data || []).map(poolSummary));
-  }
-  return out;
+  // Pages fetched in parallel: sequential paging made /radar and /brief
+  // take minutes on slow upstream days (each page ~30s uncached).
+  const results = await Promise.all(
+    Array.from({ length: pages }, (_, i) => gt('/networks/solana/new_pools', { page: i + 1 })),
+  );
+  return results.flatMap((data) => (data?.data || []).map(poolSummary));
 }
 
 /**
