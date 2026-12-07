@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -253,7 +254,7 @@ def check_watches(state):
     try:
         r = subprocess.run(
             ["node", "src/check-watches.js"],
-            cwd=PROJECT, env=NODE_ENV, capture_output=True, text=True, timeout=300,
+            cwd=PROJECT, env=NODE_ENV, capture_output=True, text=True, timeout=600,
         )
         alerts = json.loads(r.stdout.strip() or "[]")
     except Exception as e:
@@ -281,6 +282,19 @@ def main():
     res = tg_call("setMyCommands", {"commands": COMMANDS})
     log(f"setMyCommands ok={res.get('ok')}")
     last_check = time.time()
+    check_lock = threading.Lock()
+
+    def check_in_background():
+        # Watch checks can take minutes on slow-upstream days; run them
+        # off the polling loop so messages are never stuck behind a check.
+        if not check_lock.acquire(blocking=False):
+            log("watch check skipped: previous round still running")
+            return
+        try:
+            check_watches(state)
+        finally:
+            check_lock.release()
+
     while True:
         try:
             res = tg_call("getUpdates", {
@@ -310,7 +324,7 @@ def main():
                             pass
         if time.time() - last_check >= WATCH_CHECK_EVERY:
             last_check = time.time()
-            check_watches(state)
+            threading.Thread(target=check_in_background, daemon=True).start()
 
 
 if __name__ == "__main__":
