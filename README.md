@@ -131,9 +131,14 @@ start` runs the Node bot (`src/telegram.js`, node-telegram-bot-api).
 
 ## Run it
 
+No API key needed to try it — without one the agent uses the public
+CoinGecko + GeckoTerminal endpoints (lower rate limits). With a
+CoinGecko key, either set `COINGECKO_API_KEY` in `.env` (direct pro
+host) or run the key-injecting proxy described above.
+
 ```bash
 npm install
-cp .env.example .env   # proxy base URL is pre-filled; key stays in secure storage
+cp .env.example .env   # keyless works as-is; add COINGECKO_API_KEY for the keyed path
 npm run cli            # interactive CLI
 node src/cli.js "/radar"     # new-pool radar
 node src/cli.js "/brief"     # long-tail brief
@@ -163,8 +168,8 @@ Core + differentiators implemented and verified live on the keyed path
 watch (live baseline + simulated drain firing), brief. Telegram bot
 live (@zvn_solana_agent_bot, long-polling, per-chat alert routing).
 Demo video recorded 8 Dec 2026 (`demo.mp4`, 1m44s, live data).
-Remaining: Superteam Earn submission (ready-to-paste texts in
-`SUBMISSION.md`).
+Submitted to Superteam Earn (Long Tail, AI Agents track) on
+8 Dec 2026; entry editable until the 15 Dec 2026 23:59 UTC deadline.
 
 ## License
 
